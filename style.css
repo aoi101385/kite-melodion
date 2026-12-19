@@ -145,3 +145,5 @@ main b{font-size:min(2.7vw,3.3vh)}
 em.high:before{top:-.1em}
 em.low:after{bottom:-.10em}
 #lyrics span:before{top:-.18em}
+
+#pass{-webkit-user-select:text;user-select:text;font-size:max(16px,1em);border:2px solid #758099;width:14em}

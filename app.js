@@ -1,6 +1,6 @@
 'use strict'
-const $=id=>document.getElementById(id), demo={B:[[60,1,1],[62,1,2],[64,2,3],[0,1,0],[64,1,3],[62,1,2],[60,1,1]]}
-let data=demo,events=[],total,t,run=false,last,ctx,beat,current,score=0,finished=false,voice
+const $=id=>document.getElementById(id)
+let data,events=[],total,t,run=false,last,ctx,beat,current,score=0,finished=false,voice
 const held=new Map(),keys={},pos={},white=[57,59,60,62,64,65,67,69,71,72,74,76,77],black=[58,61,63,66,68,70,73,75]
 const name=n=>['ど','ど','れ','れ','み','ふぁ','ふぁ','そ','そ','ら','し','し'][n%12]
 const pitch=n=>'<em class="'+(n<60?'low':n>=72?'high':'mid')+'">'+name(n)+'</em>'
@@ -164,29 +164,37 @@ $('go').onclick=()=>run?pause():start()
 $('reset').onclick=reset
 document.onvisibilitychange=()=>{if(document.hidden&&run)pause()}
 function animate(){if(run)frame();requestAnimationFrame(animate)}
-function loadSong(){
- $('song').textContent=data===demo?'おためし曲':'カイト・仮運指'
- $('part').innerHTML=data===demo?'<option value=B>おためし</option>':'<option>A</option><option selected>B</option><option>C</option><option>D</option><option>E</option><option value=ABCDABCDE>とおし</option>'
- reset()
-}
-function validate(d){
- for(let k of 'ABCDE')if(!Array.isArray(d[k])||!d[k].length||d[k].length>500||!d[k].every(a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)&&(a[0]===0||keys[a[0]]&&Number.isInteger(a[2])&&a[2]>=1&&a[2]<=5)&&a[1]>0&&a[1]<=64))throw Error('形式を確認してください')
- return d
-}
 $('settings').onclick=()=>{if(run)pause();$('panel').showModal()}
 $('closePanel').onclick=()=>$('panel').close()
-$('file').onchange=async e=>{
- try{let d=validate(JSON.parse((await e.target.files[0].text()).replace(/^\uFEFF/,'')))
- localStorage.setItem('kiteMusic',JSON.stringify(d));data=d;loadSong();$('msg').textContent='読み込みました。Bから始められます。'}
- catch(err){$('msg').textContent='読み込み失敗 '+err.message}
- e.target.value=''
-}
-$('clear').onclick=()=>{localStorage.removeItem('kiteMusic');data=demo;loadSong();$('msg').textContent='削除しました'}
 for(let k of ['part','speed','beats','endnote','bpm']){
- if(k!=='part'&&localStorage.getItem('kite-'+k))$(k).value=localStorage.getItem('kite-'+k)
- $(k).onchange=()=>{reset();if(k!=='part')localStorage.setItem('kite-'+k,$(k).value)}
+ try{const v=localStorage.getItem('kite-'+k);if(v)$(k).value=v}catch{}
+ $(k).onchange=()=>{reset();try{localStorage.setItem('kite-'+k,$(k).value)}catch{}}
 }
-try{data=validate(JSON.parse(localStorage.kiteMusic))}catch{}
-loadSong();animate()
+try{$('loop').checked=localStorage.getItem('kite-loop')==='true'}catch{}
+$('loop').onchange=()=>{try{localStorage.setItem('kite-loop',$('loop').checked)}catch{}}
+// drop the plain score copy saved by the old file-loading version
+try{localStorage.removeItem('kiteMusic')}catch{}
+// the score is published encrypted; the passphrase is asked once and kept on this device
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+async function decrypt(pass){
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey'])
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:bytes(LOCKED.salt),iterations:LOCKED.iter},base,{name:'AES-GCM',length:256},false,['decrypt'])
+ return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(LOCKED.iv)},key,bytes(LOCKED.data))))
+}
+async function open_(pass){
+ data=await decrypt(pass)
+ try{localStorage.setItem('kite-pass',pass)}catch{}
+ $('lock').close();reset()
+}
+$('lock').oncancel=e=>e.preventDefault()
+$('unlock').onsubmit=async e=>{
+ e.preventDefault();$('lockMsg').textContent='ひらいています…'
+ try{await open_($('pass').value.trim().toLowerCase())}
+ catch{$('lockMsg').textContent='あいことばが ちがいます'}
+}
+$('lock').showModal()
+let saved='';try{saved=localStorage.getItem('kite-pass')||''}catch{}
+if(saved)open_(saved).catch(()=>$('lockMsg').textContent='あいことばを もういちど いれてください')
+animate()
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>$('offline').textContent='オフライン準備完了').catch(()=>$('offline').textContent='オンラインで利用してください')
 
